@@ -27,6 +27,14 @@
         <span class="summary-label">唤起前缀</span>
         <strong>{{ form.prefix || 'AI' }}</strong>
       </div>
+      <div class="summary-card">
+        <span class="summary-label">生图模型</span>
+        <strong>{{ form.imageModelId || 'gpt-image-2' }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-label">生图命令</span>
+        <strong>{{ form.imagePrefix || '画图' }}</strong>
+      </div>
     </div>
 
     <div class="section-row">
@@ -103,6 +111,59 @@
     </div>
 
     <div class="section-row">
+      <div class="section-card section-card-wide image-gen-card">
+        <div class="section-head">
+          <div>
+            <div class="section-title">AI生图</div>
+            <p class="section-subtitle">内置功能「AI生图」使用的 OpenAI 兼容图片接口；Base URL 与 API Key 留空时复用上方对话接口配置。</p>
+          </div>
+          <span :class="['status-badge', imageEndpointReady ? 'status-badge-success' : 'status-badge-warning']">
+            {{ imageEndpointReady ? '接口已就绪' : '待配置接口' }}
+          </span>
+        </div>
+        <div class="image-config-grid">
+          <div class="input-card field-item">
+            <span class="input-card-label">生图 Base URL</span>
+            <input type="text" v-model="form.imageBaseUrl" placeholder="留空复用上方 Base URL，如 https://api.openai.com/v1">
+          </div>
+          <div class="input-card field-item api-key-row">
+            <span class="input-card-label">生图 API Key</span>
+            <input :type="showImageApiKey ? 'text' : 'password'" v-model="form.imageApiKey" placeholder="留空复用上方 API Key">
+            <button class="action-btn action-btn-outline api-toggle-btn" type="button" @click="showImageApiKey = !showImageApiKey">
+              {{ showImageApiKey ? '隐藏' : '显示' }}
+            </button>
+          </div>
+          <div class="input-card field-item">
+            <span class="input-card-label">生图模型 ID</span>
+            <input type="text" v-model="form.imageModelId" placeholder="gpt-image-2">
+          </div>
+          <div class="input-card field-item">
+            <span class="input-card-label">触发命令前缀</span>
+            <input type="text" v-model="form.imagePrefix" placeholder="画图">
+          </div>
+        </div>
+        <div class="flow-strip">
+          <div class="flow-step">
+            <span class="flow-num">1</span>
+            <span>发送「<strong>{{ form.imagePrefix || '画图' }}</strong> 图片描述」</span>
+          </div>
+          <div class="flow-step">
+            <span class="flow-num">2</span>
+            <span>补充最多 10 张参考图，或直接发送 1</span>
+          </div>
+          <div class="flow-step">
+            <span class="flow-num">3</span>
+            <span>发送 <strong>1</strong> 开始生成，等待图片返回</span>
+          </div>
+        </div>
+        <div class="hint-text">
+          <span>•</span>
+          <span>无参考图时调用 /images/generations，带参考图时调用 /images/edits；请在「内置扩展」中为群组或好友开启「AI生图」。</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-row">
       <div class="section-card section-card-wide">
         <div class="section-title">记忆与提示词</div>
         <div class="input-card textarea-card">
@@ -135,7 +196,7 @@
 </template>
 
 <script setup lang="ts">
-import {onMounted, reactive, ref} from 'vue'
+import {computed, onMounted, reactive, ref} from 'vue'
 import axios from '@/axios_in'
 
 interface AiConfForm {
@@ -150,6 +211,10 @@ interface AiConfForm {
   name: string
   trait: string
   maxMessage: number
+  imageBaseUrl: string
+  imageApiKey: string
+  imageModelId: string
+  imagePrefix: string
 }
 
 const defaultConfig: AiConfForm = {
@@ -164,13 +229,25 @@ const defaultConfig: AiConfForm = {
   name: '小生AI',
   trait: '乖巧,可爱',
   maxMessage: 10,
+  imageBaseUrl: '',
+  imageApiKey: '',
+  imageModelId: 'gpt-image-2',
+  imagePrefix: '画图',
 }
 
 const form = reactive<AiConfForm>({ ...defaultConfig })
 const loading = ref(false)
 const saving = ref(false)
 const showApiKey = ref(false)
+const showImageApiKey = ref(false)
 const lastLoadedText = ref('尚未加载')
+
+/** AI生图接口是否已具备可用的 Base URL 与 API Key（生图配置留空时回退复用上方对话接口配置） */
+const imageEndpointReady = computed(() => {
+  const baseUrl = form.imageBaseUrl.trim() || form.baseUrl.trim()
+  const apiKey = form.imageApiKey.trim() || form.apiKey.trim()
+  return Boolean(baseUrl && apiKey)
+})
 
 function normalizeConfig(data: Partial<AiConfForm>): AiConfForm {
   return {
@@ -185,6 +262,10 @@ function normalizeConfig(data: Partial<AiConfForm>): AiConfForm {
     name: String(data.name ?? '小生AI'),
     trait: String(data.trait ?? '乖巧,可爱'),
     maxMessage: Number(data.maxMessage ?? 10),
+    imageBaseUrl: String(data.imageBaseUrl ?? ''),
+    imageApiKey: String(data.imageApiKey ?? ''),
+    imageModelId: String(data.imageModelId ?? 'gpt-image-2'),
+    imagePrefix: String(data.imagePrefix ?? '画图'),
   }
 }
 
@@ -192,6 +273,7 @@ function applyConfig(data: Partial<AiConfForm>) {
   const normalized = normalizeConfig(data)
   Object.assign(form, normalized)
   showApiKey.value = false
+  showImageApiKey.value = false
   lastLoadedText.value = new Date().toLocaleString()
 }
 
@@ -224,6 +306,10 @@ function saveConfig() {
     name: form.name.trim(),
     trait: form.trait.trim(),
     maxMessage: Number(form.maxMessage),
+    imageBaseUrl: form.imageBaseUrl.trim(),
+    imageApiKey: form.imageApiKey.trim(),
+    imageModelId: form.imageModelId.trim(),
+    imagePrefix: form.imagePrefix.trim(),
   }
 
   axios.post('/api/ai-conf/update', payload).then(response => {
@@ -250,7 +336,7 @@ onMounted(() => {
 <style scoped>
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 0.75rem;
   margin-bottom: 1rem;
 }
@@ -357,10 +443,76 @@ onMounted(() => {
   margin-bottom: 0.8rem;
 }
 
+/* ===== AI生图配置区块 ===== */
+.section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.section-head .section-title {
+  margin-bottom: 0.25rem;
+}
+
+.section-subtitle {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.image-config-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.flow-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+
+.flow-step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 200px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.05);
+  border: 1px solid rgba(37, 99, 235, 0.1);
+  color: #334155;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.flow-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
 @media (max-width: 960px) {
   .summary-grid,
-  .section-row {
+  .section-row,
+  .image-config-grid {
     grid-template-columns: 1fr;
+  }
+
+  .section-head {
+    flex-direction: column;
   }
 
   .action-bar {
